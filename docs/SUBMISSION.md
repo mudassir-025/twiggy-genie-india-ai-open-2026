@@ -6,7 +6,7 @@ https://github.com/mudassir-025/twiggy-genie-india-ai-open-2026
 
 Live link
 
-Add the verified production URL after deployment.
+https://twiggy-genie-india-ai-open-2026.vercel.app
 
 Three-line description
 
