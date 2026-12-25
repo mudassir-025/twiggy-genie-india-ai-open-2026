@@ -16,7 +16,7 @@ npm run dev
 
 Open http://localhost:3000. The first authenticated request creates and seeds a local SQLite database in `.data/`. The web workspace creates a guest on first use. Use Profile to set a city, address, diet, allergens and budget, or create a permanent account. Guest sessions are browser-specific. No shared password is required for judging.
 
-On Vercel, Genie uses the project's OIDC identity with AI Gateway and the `recursive/flint-v1.1` model. The model was listed as free at implementation time. Check current pricing before changing the model. For local model access, set `LLM_API_KEY`, `LLM_BASE_URL` and `LLM_MODEL` in `.env.local`. The default endpoint is Groq's OpenAI-compatible API. Without a key, or if the provider fails, Genie uses its deterministic interpreter. The model extracts preferences through a structured tool call. Commerce actions always go through the same MCP tools. No restaurant descriptions are sent to the model.
+On Vercel, Genie attempts to use the project's OIDC identity with AI Gateway and `recursive/flint-v1.1`. The model was listed as free at implementation time. Vercel may require a payment method to enable Gateway access. The current production account returned HTTP 403 requesting a payment method, so the live app uses the deterministic interpreter until access is configured. Alternatively, set `LLM_API_KEY`, `LLM_BASE_URL` and `LLM_MODEL` in the deployment environment for an OpenAI-compatible provider. The default endpoint is Groq's API. The model extracts preferences through a structured tool call. Commerce actions always go through the same MCP tools. No restaurant descriptions are sent to the model.
 
 ## MCP connection
 

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { database } from "./db";
-export type ModelUsage = { calls:number; inputTokens:number; outputTokens:number; costUsd:number|null };
+export type ModelUsage = { calls:number; inputTokens:number; outputTokens:number; costUsd:number|null; status?:string };
 export function newModelUsage(): ModelUsage { return {calls:0,inputTokens:0,outputTokens:0,costUsd:0}; }
 
 async function consumeQuota(userId:string) {
@@ -41,7 +41,7 @@ export async function interpretWithModel(text:string, terms:string[], cuisines:s
   try {
     const response = await fetch(`${base.replace(/\/$/,"")}/chat/completions`, {
       method:"POST", headers:{ "Content-Type":"application/json", Authorization:`Bearer ${key}` },
-      signal:AbortSignal.timeout(8000),
+      signal:AbortSignal.timeout(15000),
       body:JSON.stringify({
         model, temperature:0, max_tokens:512,
         messages:[
@@ -56,7 +56,7 @@ export async function interpretWithModel(text:string, terms:string[], cuisines:s
         tool_choice:{ type:"function", function:{ name:"interpret_order" } },
       })
     });
-    if (!response.ok) return undefined;
+    if (!response.ok) { usage.status = `http_${response.status}`; return undefined; }
     const data = await response.json();
     const input = Number(data.usage?.prompt_tokens ?? 0), output = Number(data.usage?.completion_tokens ?? 0);
     usage.inputTokens += input; usage.outputTokens += output;
@@ -65,6 +65,7 @@ export async function interpretWithModel(text:string, terms:string[], cuisines:s
       usage.costUsd = (input*Number(inRate)+output*Number(outRate))/1000000;
     const raw = data.choices?.[0]?.message?.tool_calls?.[0]?.function?.arguments;
     const result = schema.parse(JSON.parse(raw));
+    usage.status = "ok";
     return { ...result, term:result.term ?? undefined, cuisine:result.cuisine ?? undefined };
-  } catch { return undefined; }
+  } catch { usage.status = "response_or_network_error"; return undefined; }
 }
