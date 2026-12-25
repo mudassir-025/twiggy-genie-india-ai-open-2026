@@ -27,7 +27,7 @@ export async function POST(request:Request) {
         };
         try {
           let reply = "";
-          await runAgent(user,data.text,data.state as AgentState,event => {
+          const result = await runAgent(user,data.text,data.state as AgentState,event => {
             if (event.type === "text") reply += event.text;
             else send(event);
           });
@@ -35,7 +35,7 @@ export async function POST(request:Request) {
             send({ type:"text", text:part });
             await new Promise(resolve => setTimeout(resolve,12));
           }
-          send({ type:"done" });
+          send({ type:"done", usage:result.usage });
         } catch { send({ type:"error", text:"The agent could not complete this request." }); }
         finally { if (open) controller.close(); }
       }

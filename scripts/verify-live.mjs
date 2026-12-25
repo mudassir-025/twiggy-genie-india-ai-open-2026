@@ -42,6 +42,7 @@ try {
   assert.ok(events.some(e => e.type === "tool" && e.name === "preview_order"));
   assert.ok(events.some(e => e.type === "state" && e.state.confirmation_id));
   console.log("Public homepage, database, authenticated MCP, checkout and streaming chat passed.");
+  console.log("Model usage", events.find(e => e.type === "done")?.usage ?? "unavailable");
 } finally {
   await client?.close();
 }
