@@ -8,15 +8,17 @@
     "build": "next build --webpack",
     "start": "next start",
     "test": "tsx --test tests/*.test.ts",
+    "smoke": "node scripts/smoke.mjs",
     "eval": "tsx scripts/evaluate.ts",
     "seed": "tsx scripts/seed.ts"
   },
   "engines": {
-    "node": ">=22"
+    "node": "22.x"
   },
   "dependencies": {
     "@libsql/client": "^0.18.0",
     "@modelcontextprotocol/sdk": "^1.32.3",
+    "@vercel/oidc": "^6.0.8",
     "bcryptjs": "^3.0.3",
     "next": "^16.5.3",
     "react": "^19.3.1",

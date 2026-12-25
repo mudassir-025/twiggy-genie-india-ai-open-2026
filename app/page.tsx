@@ -10,6 +10,12 @@ type Cart = { items:CartItem[]; total:number };
 type Message = { role:"user"|"genie"; text:string; tools?:Extract<AgentEvent,{type:"tool"}>[] };
 type Restaurant = { id:string; name:string; cuisine:string; rating:number; min_eta:number|null; matching_dishes:Dish[] };
 type Order = { order_id:string; status:string; total:number; created_at:number; items:CartItem[] };
+type SpeechInput = {
+  lang:string; interimResults:boolean;
+  onresult:((event:{results:{[index:number]:{[index:number]:{transcript:string}}}})=>void)|null;
+  onerror:((event:{error:string})=>void)|null; onend:(()=>void)|null;
+  start:()=>void; stop:()=>void;
+};
 const nav: { label:Tab; icon:string }[] = [
   { label:"Genie chat",icon:"spark" }, { label:"Explore menus",icon:"grid" }, { label:"Orders",icon:"bag" }, { label:"Profile",icon:"user" },
 ];
@@ -42,6 +48,11 @@ export default function Home() {
   const [orders,setOrders] = useState<Order[]>([]);
   const [query,setQuery] = useState("");
   const [connection,setConnection] = useState("");
+  const [tracking,setTracking] = useState("");
+  const [trackingStatus,setTrackingStatus] = useState("");
+  const [voice,setVoice] = useState(false);
+  const [listening,setListening] = useState(false);
+  const speechRef = useRef<SpeechInput|null>(null);
   const end = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const showNotice = useCallback((message:string) => { setNotice(message); },[]);
@@ -51,6 +62,16 @@ export default function Home() {
     api("profile").then(r=>{ setProfile(r.profile); void refreshCart(); }).catch(()=>{});
   },[refreshCart]);
   useEffect(() => { if (messages.length) end.current?.scrollIntoView({ behavior:"smooth", block:"nearest" }); },[messages]);
+  useEffect(() => {
+    if (!tracking) return;
+    const events = new EventSource(`/api/order-events?order_id=${encodeURIComponent(tracking)}`);
+    events.addEventListener("status",event=>{
+      const data=JSON.parse((event as MessageEvent).data);
+      setTrackingStatus(data.status);
+      if (["DELIVERED","CANCELLED"].includes(data.status)) events.close();
+    });
+    return ()=>events.close();
+  },[tracking]);
   const ensureProfile = async () => {
     if (profile) return profile;
     const r = await api("auth/demo","POST",{});
@@ -79,10 +100,15 @@ export default function Home() {
       await ensureProfile();
       const res = await fetch("/api/chat",{ method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({text,state:agentState}) });
       if (!res.ok || !res.body) { const r=await res.json(); throw new Error(r.error || "Chat unavailable."); }
-      const reader=res.body.getReader(), decoder=new TextDecoder(); let buffer="";
+      const reader=res.body.getReader(), decoder=new TextDecoder(); let buffer="", spoken="";
       const consume = (line:string) => {
         if (!line.trim()) return;
         const ev=JSON.parse(line) as AgentEvent;
+        if (ev.type==="text") spoken+=ev.text;
+        if (ev.type==="tool" && ev.name==="place_order") {
+          const order=ev.result as {order_id?:string};
+          if (order.order_id) { setTrackingStatus("PLACED"); setTracking(order.order_id); }
+        }
         if (ev.type === "state") setAgentState(ev.state);
         if (ev.type === "tool" || ev.type === "text" || ev.type === "error") {
           setMessages(m=>m.map((x,i)=>i!==m.length-1 ? x : { ...x,
@@ -95,6 +121,10 @@ export default function Home() {
         buffer+=decoder.decode(value,{stream:true}); const lines=buffer.split("\n"); buffer=lines.pop() ?? ""; lines.forEach(consume);
       }
       buffer+=decoder.decode(); if (buffer.trim()) consume(buffer);
+      if (voice && spoken && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(new SpeechSynthesisUtterance(spoken));
+      }
       await refreshCart();
     } catch(e) {
       const message=e instanceof Error ? e.message : "Request failed.";
@@ -104,6 +134,20 @@ export default function Home() {
   async function addDish(id:string) {
     try { const c=await api("cart","POST",{dish_id:id,quantity:1}); setCart(c); setAgentState({}); showNotice("Added to your cart."); }
     catch(e) { showNotice((e as Error).message); }
+  }
+  function listen() {
+    if (listening) { speechRef.current?.stop(); return; }
+    const w=window as unknown as {SpeechRecognition?:new()=>SpeechInput; webkitSpeechRecognition?:new()=>SpeechInput};
+    const Recognition=w.SpeechRecognition ?? w.webkitSpeechRecognition;
+    if (!Recognition) { showNotice("Voice input is unavailable in this browser. Try Chrome or type your request."); return; }
+    const recognition=new Recognition();
+    recognition.lang="en-IN"; recognition.interimResults=false;
+    recognition.onresult=e=>setInput(e.results[0][0].transcript);
+    recognition.onerror=e=>showNotice(`Voice input stopped: ${e.error}`);
+    recognition.onend=()=>setListening(false);
+    speechRef.current=recognition;
+    try { recognition.start(); setListening(true); setVoice(true); }
+    catch { showNotice("Could not start the microphone."); setListening(false); }
   }
   async function changeQty(id:string,q:number) {
     try { setCart(await api("cart","PATCH",{dish_id:id,quantity:q})); setAgentState({}); }
@@ -177,10 +221,14 @@ export default function Home() {
                 <div className="message-text">{m.text || (busy && i===messages.length-1 ? "Working…" : "")}</div>
               </div>)}<div ref={end}/>
             </div>}
+            {tracking && <div className="tracking-banner"><Icon name="clock" size={18}/><b>{tracking}</b><span>{trackingStatus.replaceAll("_"," ")}</span>
+              <button onClick={()=>setTracking("")} aria-label="Dismiss tracking"><Icon name="close" size={16}/></button></div>}
             <form className="composer" onSubmit={e=>{e.preventDefault();void send(input);}}>
               <div className="composer-row"><Icon name="spark" size={21}/><input ref={inputRef} value={input} onChange={e=>setInput(e.target.value)} placeholder="Ask Genie for a meal…" maxLength={1000} disabled={busy}/>
+                <button type="button" className={`voice-button ${listening?"listening":""}`} onClick={listen} aria-label={listening?"Stop listening":"Use microphone"} title={listening?"Stop listening":"Use microphone"}><Icon name="mic" size={18}/></button>
                 <button className="send" disabled={busy || !input.trim()} aria-label="Send message"><Icon name="up" size={20}/></button></div>
-              <div className="composer-foot"><Icon name="shield" size={14}/> Dietary and allergen checks are applied to every order.</div>
+              <div className="composer-foot"><Icon name="shield" size={14}/> Dietary and allergen checks are applied to every order.
+                <button type="button" className={`voice-toggle ${voice?"on":""}`} onClick={()=>{setVoice(!voice); if (voice && "speechSynthesis" in window) window.speechSynthesis.cancel();}} aria-pressed={voice}><Icon name="volume" size={14}/> Voice {voice?"on":"off"}</button></div>
             </form>
           </>}
           {tab==="Explore menus" && <div className="page-panel">
@@ -207,7 +255,9 @@ export default function Home() {
               <button className="primary">Save profile</button>
             </form>
             <div className="profile-actions">{profile && profile.name!=="Guest" ? <button className="text-button" onClick={()=>void signOut()}><Icon name="logout" size={16}/> Sign out</button> :
-              <button className="text-button" onClick={()=>{setAuthMode("signup");setModal("auth");}}>Create a permanent account</button>}</div>
+              <><button className="text-button" onClick={()=>{setAuthMode("signup");setModal("auth");}}>Create a permanent account</button>
+              <button className="text-button" onClick={()=>{setAuthMode("login");setModal("auth");}}>Sign in</button></>}
+              <button className="text-button" onClick={()=>void connect()}><Icon name="plug" size={16}/> Connect MCP</button></div>
           </div>}
         </section>
         <aside className="right-rail">

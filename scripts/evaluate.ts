@@ -3,15 +3,19 @@ import { createUser, safeFor, viewCart } from "../lib/commerce";
 import { runAgent } from "../lib/agent";
 import { database } from "../lib/db";
 
-// Reproducible offline run. Provider cost is zero because no model is called.
-process.env.LLM_API_KEY = "";
+// The offline default avoids provider charges. Pass --model to evaluate a configured provider.
+const modelEnabled=process.argv.includes("--model");
+if (!modelEnabled) process.env.DISABLE_MODEL = "1";
 let successes=0, violations=0, calls=0, elapsed=0;
+let modelCalls=0, inputTokens=0, outputTokens=0, cost:number|null=0;
 const failures:{id:number; reason:string}[]=[];
 for (const intent of intents) {
   const {profile}=await createUser({...intent.profile,budget:intent.profile.budget ?? 500},true);
   const start=Date.now();
   const result=await runAgent(profile,intent.text);
   const ms=Date.now()-start;
+  modelCalls+=result.usage.calls; inputTokens+=result.usage.inputTokens; outputTokens+=result.usage.outputTokens;
+  if (cost !== null) cost = result.usage.costUsd === null ? null : cost+result.usage.costUsd;
   const cart=await viewCart(profile);
   const expected=intent.expect;
   let bad=0;
@@ -30,6 +34,8 @@ for (const intent of intents) {
 }
 const report={ intents:intents.length, task_success:successes/intents.length, constraint_violations:violations,
   average_tool_calls:calls/intents.length, average_latency_ms:Math.round(elapsed/intents.length),
-  estimated_model_cost_usd:0, model:"disabled for reproducible offline run", failures };
+  estimated_model_cost_usd:cost, model_calls:modelCalls, input_tokens:inputTokens, output_tokens:outputTokens,
+  model:modelEnabled ? "configured provider, with fallback" : "disabled for reproducible offline run", failures };
 console.log(JSON.stringify(report,null,2));
 database().close();
+if (modelEnabled && !modelCalls) process.exitCode=1;

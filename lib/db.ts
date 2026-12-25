@@ -29,6 +29,7 @@ const schema = [
   `CREATE TABLE IF NOT EXISTS confirmations (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, fingerprint TEXT NOT NULL, expires_at INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0)`,
   `CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, items TEXT NOT NULL, total INTEGER NOT NULL, restaurant_id TEXT NOT NULL, address TEXT NOT NULL, created_at INTEGER NOT NULL, cancelled INTEGER NOT NULL DEFAULT 0)`,
   `CREATE INDEX IF NOT EXISTS orders_user ON orders(user_id,created_at)`,
+  `CREATE TABLE IF NOT EXISTS rate_limits (bucket TEXT PRIMARY KEY, hits INTEGER NOT NULL)`,
 ];
 export async function ensureDb() {
   if (!ready) ready = (async () => {

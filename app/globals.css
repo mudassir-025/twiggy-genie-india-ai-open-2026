@@ -82,6 +82,14 @@ h2 { font-family:Georgia,"Times New Roman",serif; font-size:26px; letter-spacing
 .send { width:36px; height:36px; border-radius:10px; display:grid; place-items:center; }
 .send:disabled { background:#d9e3d3; color:#657a65; }
 .composer-foot { border-top:1px solid #edf0e7; display:flex; align-items:center; gap:6px; color:#738273; font-size:11px; margin-top:10px; padding-top:9px; }
+.voice-button,.voice-toggle { display:inline-flex; align-items:center; justify-content:center; color:#5c765e; }
+.voice-button { width:32px; height:32px; border-radius:9px; background:#eef2e8; }
+.voice-button.listening { background:#f9ddca; color:#9e492b; }
+.voice-toggle { gap:4px; margin-left:auto; white-space:nowrap; font-size:11px; }
+.voice-toggle.on { color:#245f3d; font-weight:700; }
+.tracking-banner { display:flex; align-items:center; gap:9px; border:1px solid #c9dcc3; background:#e5f0dc; padding:12px; border-radius:12px; margin-top:12px; font-size:12px; }
+.tracking-banner span { color:#42634b; }
+.tracking-banner button { margin-left:auto; }
 .right-rail { display:grid; gap:15px; }
 .cart-card,.safety-card,.page-panel { border:1px solid var(--line); border-radius:18px; background:var(--white); }
 .cart-card { padding:19px 17px 17px; }
@@ -140,7 +148,7 @@ pre { overflow:auto; max-height:200px; font-size:11px; white-space:pre-wrap; wor
 .settings-form input,.settings-form select { width:100%; background:#fffefa; color:var(--ink); border:1px solid #ced8c9; border-radius:9px; padding:10px; }
 .settings-form summary { cursor:pointer; font-size:13px; font-weight:650; }
 .form-pair { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:9px; }
-.profile-actions { border-top:1px solid var(--line); padding-top:15px; }
+.profile-actions { border-top:1px solid var(--line); padding-top:15px; display:flex; flex-wrap:wrap; gap:15px; }
 .modal-backdrop { position:fixed; inset:0; background:#172c22a8; display:grid; place-items:center; z-index:10; padding:16px; }
 .modal { width:min(430px,100%); max-height:90vh; overflow:auto; border-radius:20px; background:var(--white); padding:25px; position:relative; box-shadow:0 15px 45px #12271b33; }
 .modal h2 { font-size:30px; margin-bottom:10px; }

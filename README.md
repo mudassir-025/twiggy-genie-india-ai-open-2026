@@ -14,7 +14,7 @@ npm run dev
 
 Open http://localhost:3000. The first authenticated request creates and seeds a local SQLite database in `.data/`. The web workspace creates a guest on first use. Use Profile to set a city, address, diet, allergens and budget, or create a permanent account. Guest sessions are browser-specific. No shared password is required for judging.
 
-For a model-backed interpreter, set `LLM_API_KEY`, `LLM_BASE_URL` and `LLM_MODEL` in `.env.local`. The default endpoint is Groq's OpenAI-compatible API. Without a key, or if the provider fails, Genie uses its deterministic interpreter. The model extracts preferences through a structured tool call. Commerce actions always go through the same MCP tools. No restaurant descriptions are sent to the model.
+On Vercel, Genie uses the project's OIDC identity with AI Gateway and the `recursive/flint-v1.1` model. The model was listed as free at implementation time. Check current pricing before changing the model. For local model access, set `LLM_API_KEY`, `LLM_BASE_URL` and `LLM_MODEL` in `.env.local`. The default endpoint is Groq's OpenAI-compatible API. Without a key, or if the provider fails, Genie uses its deterministic interpreter. The model extracts preferences through a structured tool call. Commerce actions always go through the same MCP tools. No restaurant descriptions are sent to the model.
 
 ## MCP connection
 
@@ -54,9 +54,12 @@ All routes below require a session cookie or bearer token unless noted.
 npm test
 npm run eval
 npm run build
+npm run smoke
 ```
 
 The evaluation runs all 40 supplied intents through Genie and an in-memory MCP client against the real commerce database. It records task success, constraint violations, tool calls, latency and model cost. The offline evaluation disables the model, so its model cost is zero. It checks the supplied expectations against the resulting cart, tool trace and response. Refusing an unavailable safe match can satisfy a confirmation-before-order expectation. These are local measurements and do not predict hidden-test scores. See [the evaluation report](docs/EVALUATION.md) for results.
+
+To measure a configured model, set the provider variables in the shell and run `npm run eval -- --model`. This makes real provider requests. Set `MODEL_INPUT_USD_PER_MILLION` and `MODEL_OUTPUT_USD_PER_MILLION` for an estimated cost. The report uses null when cost is unknown.
 
 ## Deployment
 
@@ -75,8 +78,9 @@ Production refuses a local file database on Vercel because function storage is e
 | M5 | Server-side diet, allergen, availability and high-value checks |
 | M6 | Reproducible 40-intent offline evaluation |
 | G1 | Streamed replies, visible tool trace and live cart |
-| G2 | Order history is available; personalized recommendations are planned |
-| G3 | Order history refreshes every five seconds; SSE push is planned |
+| G2 | “Your usual” uses the user's order history and rechecks current availability and safety |
+| G3 | Live order status in chat via SSE, with polling in order history |
+| Bonus | Browser speech recognition and speech synthesis for voice ordering |
 
 ## AI usage log
 

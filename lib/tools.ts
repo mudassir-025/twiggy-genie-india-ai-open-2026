@@ -56,6 +56,11 @@ export const definitions = {
     input:z.object({ dish_id:id, quantity:z.number().int().min(0).max(50) }), output:cart,
   },
   clear_cart: { description:"Remove all items from the user's cart.", input:z.object({}), output:cart },
+  get_order_history: {
+    description:"Read the current user's recent orders to find their usual meals.",
+    input:z.object({}),
+    output:z.object({ orders:z.array(z.object({ order_id:id, status:z.string(), total:z.number(), created_at:z.number(), items:z.array(item) })) }),
+  },
 };
 export type ToolName = keyof typeof definitions;
 export async function runTool(p: Profile, name: ToolName, raw: unknown): Promise<Record<string, unknown>> {
@@ -71,6 +76,7 @@ export async function runTool(p: Profile, name: ToolName, raw: unknown): Promise
     case "cancel_order": return commerce.cancelOrder(p,String(args.order_id));
     case "set_cart_item": return commerce.editCart(p,String(args.dish_id),Number(args.quantity),"set");
     case "clear_cart": return commerce.editCart(p,undefined,0,"clear");
+    case "get_order_history": return { orders:await commerce.orderHistory(p) };
   }
 }
 export function createMcpServer(p: Profile) {

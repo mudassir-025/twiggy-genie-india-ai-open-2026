@@ -8,6 +8,7 @@ const input = z.object({
   text:z.string().trim().min(1).max(1000),
   state:z.object({
     confirmation_id:z.string().max(200).optional(), high_value:z.boolean().optional(),
+    pending_dish_id:z.string().max(100).optional(), pending_quantity:z.number().int().min(1).max(50).optional(),
     exclusions:z.array(z.string().max(60)).max(30).optional(), diet:z.enum(["veg","jain","eggetarian","nonveg"]).optional(),
     max_total:z.number().positive().max(100000).optional(), max_eta:z.number().positive().max(10000).optional(),
   }).optional()

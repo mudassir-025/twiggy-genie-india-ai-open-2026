@@ -1,11 +1,11 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createMcpServer, type ToolName } from "./tools";
-import { interpretWithModel } from "./model";
+import { interpretWithModel, newModelUsage } from "./model";
 import { normalizeAllergen, type Diet, type Dish, type Profile } from "./types";
 import { safeFor } from "./commerce";
 
-export type AgentState = { confirmation_id?: string; high_value?: boolean; exclusions?: string[]; diet?: Diet; max_total?: number; max_eta?: number };
+export type AgentState = { confirmation_id?: string; high_value?: boolean; pending_dish_id?:string; pending_quantity?:number; exclusions?: string[]; diet?: Diet; max_total?: number; max_eta?: number };
 export type AgentEvent =
   | { type:"tool"; name:ToolName; args:unknown; result:unknown; ms:number }
   | { type:"text"; text:string }
@@ -26,6 +26,8 @@ const allergenPatterns: Record<string, RegExp> = {
 const terms = ["chicken biryani","paneer biryani","veg biryani","biryani","paneer","dosa","idli","vada","upma","lemon rice","fried rice","chicken","prawn","egg","noodles","manchurian","rice","curry","samosa","pizza","dessert","gulab jamun","ice cream","thali"];
 const cuisines = ["South Indian","North Indian","Chinese","Street Food","Healthy","Seafood","Biryani","Desserts"];
 function parseQuantity(t:string) {
+  const hindi = t.match(/\b(ek|do|teen|char|chaar|paanch|das)\s+(?:kar do|karo|plate|plates)\b/);
+  if (hindi) return ({ek:1,do:2,teen:3,char:4,chaar:4,paanch:5,das:10} as Record<string,number>)[hindi[1]];
   const m = t.match(/(?:for|make it|quantity(?: to)?|qty)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b/i)
     ?? t.match(/\b(\d+)\s+(?:x\s+)?(?:paneer|chicken|veg|biryani|dosa|idli|egg|rice|of)\b/i);
   const words:Record<string,number> = { one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10 };
@@ -39,10 +41,13 @@ function requestConstraints(text:string, previous:AgentState): AgentState {
     if (match) {
       const before = t.slice(Math.max(0,match.index!-28),match.index);
       const after = t.slice(match.index!+match[0].length,match.index!+match[0].length+10);
-      if (/(?:no |without |avoid |allergic to |allergy to |allergic for |free of |exclude )$/.test(before) || /^[- ]free/.test(after)) exclusions.add(a);
+      const lists = [...t.matchAll(/(?:no |without |avoid |allergic to |allergy to |free of |exclude )([^.!?;]+)/g)];
+      if (/(?:no |without |avoid |allergic to |allergy to |allergic for |free of |exclude )$/.test(before) ||
+          /^[- ]free|^ allergy|^ nahi|^ nahin/.test(after) || lists.some(m=>allergenPatterns[a].test(m[1]))) exclusions.add(a);
     }
   }
-  const budget = t.match(/(?:under|below|within|budget(?: of| is)?|up to|less than)\s*(?:₹|rs\.?\s*|inr\s*)?(\d[\d,]*)(?![\d,]|\s*(?:min|minute))/);
+  const budget = t.match(/(?:under|below|within|budget(?: of| is)?|up to|less than)\s*(?:₹|rs\.?\s*|inr\s*)?(\d[\d,]*)(?![\d,]|\s*(?:min|minute))/)
+    ?? t.match(/(?:₹|rs\.?\s*)?(\d[\d,]*)\s*(?:rupaye|rupees|ke)\s*(?:andar|tak)/);
   const time = t.match(/(?:in|within|under|less than)\s*(\d+)\s*(?:min|minute)/);
   let diet = previous.diet;
   if (/\bjain\b/.test(t)) diet = "jain";
@@ -74,14 +79,20 @@ export async function runAgent(p:Profile, text:string, previous:AgentState = {},
     return value;
   };
   let state:AgentState = { ...previous };
+  const usage = newModelUsage();
   const reply = (message:string) => {
     emit({ type:"text", text:message }); emit({ type:"state", state });
-    return { message, state, trace };
+    return { message, state, trace, usage };
   };
   try {
     const t = text.trim().toLowerCase();
     const yes = /^(?:yes|yes please|confirm|place (?:the |my )?order|go ahead|haan)[.!\s]*$/.test(t);
     if (yes) {
+      if (state.pending_dish_id) {
+        await call("add_to_cart",{ dish_id:state.pending_dish_id, quantity:state.pending_quantity ?? 1 });
+        state = { ...state, pending_dish_id:undefined, pending_quantity:undefined };
+        return await preparePreview();
+      }
       if (state.confirmation_id) {
         const current = await call("view_cart") as unknown as Cart;
         if (current.items.some(i => !safeFor(i,effectiveProfile(p,state))) ||
@@ -106,7 +117,12 @@ export async function runAgent(p:Profile, text:string, previous:AgentState = {},
       const o = await call("track_order",orderId ? { order_id:orderId } : {});
       return reply(`Order ${o.order_id} is ${o.status}.`);
     }
-    if (/\bcancel\b/.test(t)) return reply("Please provide the order ID you want to cancel.");
+    if (/\bcancel\b/.test(t)) {
+      const id = text.match(/TW-[A-Z0-9]+/i)?.[0]?.toUpperCase();
+      if (!id) return reply("Please provide the order ID you want to cancel.");
+      const order = await call("cancel_order",{order_id:id});
+      return reply("Order " + order.order_id + " has been cancelled.");
+    }
     if (/\b(?:clear|empty) (?:my |the )?cart\b/.test(t)) {
       await call("clear_cart"); state = {}; return reply("Your cart is empty.");
     }
@@ -114,6 +130,26 @@ export async function runAgent(p:Profile, text:string, previous:AgentState = {},
     if (/^(?:show|view|what.*in) (?:my |the )?cart[?\s]*$/.test(t))
       return reply(cart.items.length ? `Your cart totals ₹${cart.total}.` : "Your cart is empty.");
     if (/^(?:checkout|check out|preview|review order)[.!\s]*$/.test(t)) return await preparePreview();
+    if (/\b(?:usual|order again|previous order)\b/.test(t)) {
+      const history = await call("get_order_history") as unknown as { orders:{ status:string; items:CartItem[] }[] };
+      const from = t.match(/\bfrom\s+(.+?)(?:[,.!?]|$)/)?.[1]?.replace(/['’]s$/,"").trim();
+      const ranked = new Map<string,{ item:CartItem; count:number }>();
+      for (const order of history.orders.filter(o=>o.status!=="CANCELLED")) for (const item of order.items) {
+        if (!safeFor(item,effective) || (from && !item.restaurant_name.toLowerCase().includes(from))) continue;
+        const entry=ranked.get(item.id);
+        if (entry) entry.count+=item.quantity;
+        else ranked.set(item.id,{item,count:item.quantity});
+      }
+      const usual=[...ranked.values()].sort((a,b)=>b.count-a.count)[0]?.item;
+      if (!usual) return reply("I couldn't find a safe usual in your order history. What would you like instead?");
+      const menu=await call("get_menu",{restaurant_id:usual.restaurant_id}) as unknown as { restaurant:{is_open:boolean}; dishes:Candidate[] };
+      const current=menu.dishes.find(d=>d.id===usual.id);
+      if (!menu.restaurant.is_open || !current || !safeFor(current,effective) ||
+          cart.total+current.price > (state.max_total ?? p.budget) || (state.max_eta && current.eta>state.max_eta))
+        return reply("Your usual is unavailable or outside your current constraints. Would you like to search for something else?");
+      state={...state,pending_dish_id:current.id,pending_quantity:1};
+      return reply("Your usual is " + current.name + " from " + usual.restaurant_name + " for ₹" + current.price + ". Would you like me to add it?");
+    }
     if (/^(?:make it|quantity|qty)\b/.test(t)) {
       if (cart.items.length !== 1) return reply("Which item should I change the quantity of?");
       const q = parseQuantity(t);
@@ -144,7 +180,7 @@ export async function runAgent(p:Profile, text:string, previous:AgentState = {},
       await call("add_to_cart",{ dish_id:replacement.id, quantity:old.quantity });
       return await preparePreview();
     }
-    const interpretation = await interpretWithModel(text,terms,cuisines);
+    const interpretation = await interpretWithModel(text,terms,cuisines,p.id,usage);
     const term = terms.find(word => t.includes(word)) ?? interpretation?.term;
     const cuisine = cuisines.find(c => t.includes(c.toLowerCase())) ?? (term === "dessert" ? "Desserts" : interpretation?.cuisine);
     const restaurantMatch = t.match(/\bfrom\s+(.+?)(?:,|\s+under\b|\s+for\b|$)/)?.[1];
@@ -179,6 +215,7 @@ export async function runAgent(p:Profile, text:string, previous:AgentState = {},
       return reply("I couldn't find a safe match within your constraints. Would you like to change the budget, food or delivery time?");
     }
     if (/\b(?:show|recommend|suggest|browse|find)\b/.test(t) && !/\b(?:order|add|get me)\b/.test(t)) {
+      state = { ...state, pending_dish_id:within.id, pending_quantity:quantity };
       return reply(`I found ${within.name} from ${within.restaurant_name} for ₹${within.price}, about ${within.eta} minutes. Would you like me to add it?`);
     }
     await call("add_to_cart",{ dish_id:within.id, quantity });
@@ -186,7 +223,7 @@ export async function runAgent(p:Profile, text:string, previous:AgentState = {},
 
     async function preparePreview() {
       const current = await call("view_cart") as unknown as Cart;
-      if (current.items.some(i => !safeFor(i,effective)) ||
+      if (current.items.some(i => !safeFor(i,effectiveProfile(p,state))) ||
           (state.max_total && current.total > state.max_total) ||
           (state.max_eta && current.items.some(i => i.eta > state.max_eta!)))
         return reply("Your cart contains items outside your requested constraints. Please remove them before checkout.");

@@ -38,7 +38,7 @@ Passwords are hashed with bcrypt. Sessions and confirmation IDs use cryptographi
 
 Preview validates the current cart and creates a five-minute confirmation bound to the user, items, prices and profile. Placement runs in a write transaction, revalidates the cart and consumes the confirmation. Replays, expired IDs and changed carts fail. A cart contains items from one restaurant. High-value previews require a separate acknowledgement.
 
-Order state is derived from elapsed time since placement. Every 15 seconds it advances through PLACED, ACCEPTED, PREPARING, OUT_FOR_DELIVERY and DELIVERED. Cancellation is allowed through PREPARING. This approach works across serverless instances without a background worker. The order view polls every five seconds.
+Order state is derived from elapsed time since placement. Every 15 seconds it advances through PLACED, ACCEPTED, PREPARING, OUT_FOR_DELIVERY and DELIVERED. Cancellation is allowed through PREPARING. This approach works across serverless instances without a background worker. An authenticated SSE endpoint pushes changes into chat. The order view polls every five seconds.
 
 ETA combines dish preparation time, Haversine distance at 20 km/h and a three-minute handoff. Coordinates default to the city centre. A user may supply delivery coordinates in Profile. These are estimates for the challenge simulation.
 
@@ -46,4 +46,4 @@ ETA combines dish preparation time, Haversine distance at 20 km/h and a three-mi
 
 SQLite locally and Turso in production share SQL and transaction behavior. The catalogue seeds idempotently on first use. The current search scans the small 3,000-dish dataset in memory, which keeps filtering easy to inspect. A larger catalogue should use indexed SQL filters and pagination.
 
-The optional model extracts a bounded set of preferences. A deterministic fallback keeps the live flow available when no key is configured or the provider times out. The interpreter is intentionally conservative and asks for clarification when it cannot identify a request. The offline evaluation measures the fallback. A production service should add distributed rate limiting, account verification, audit retention controls and a dedicated geocoding service.
+The model extracts a bounded set of preferences. Vercel uses OIDC with AI Gateway. Other environments can use an OpenAI-compatible API key. A deterministic fallback keeps the flow available when no key is configured or the provider times out. Model calls are capped at 200 per day globally and 30 per user per hour using database counters. The interpreter asks for clarification when it cannot identify a request. The offline evaluation measures the fallback. A production service should add account verification, broader abuse controls, audit retention controls and a dedicated geocoding service.
