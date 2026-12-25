@@ -62,6 +62,14 @@ node scripts/verify-live.mjs https://twiggy-genie-india-ai-open-2026.vercel.app
 
 The evaluation runs all 40 supplied intents through Genie and an in-memory MCP client against the real commerce database. It records task success, constraint violations, tool calls, latency and model cost. The offline evaluation disables the model, so its model cost is zero. It checks the supplied expectations against the resulting cart, tool trace and response. Refusing an unavailable safe match can satisfy a confirmation-before-order expectation. These are local measurements and do not predict hidden-test scores. See [the evaluation report](docs/EVALUATION.md) for results.
 
+| Local offline metric | Result |
+| --- | --- |
+| Task success | 40/40 (100%) |
+| Constraint violations | 0 |
+| Average tool calls | 3.425 |
+| Average latency | 202 ms |
+| Model cost | $0, model disabled |
+
 To measure a configured model, set the provider variables in the shell and run `npm run eval -- --model`. This makes real provider requests. Set `MODEL_INPUT_USD_PER_MILLION` and `MODEL_OUTPUT_USD_PER_MILLION` for an estimated cost. The report uses null when cost is unknown.
 
 ## Deployment
